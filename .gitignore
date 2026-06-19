@@ -1,0 +1,10 @@
+# Never commit contract text — contains PII (names, bank details, IBAN/SWIFT).
+data/contracts/
+# Never commit secrets.
+*.env
+.env
+*token*
+# OS / Python noise
+.DS_Store
+__pycache__/
+*.pyc

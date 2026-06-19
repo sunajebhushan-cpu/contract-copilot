@@ -1,0 +1,164 @@
+# =============================================================================
+# Contract Review Co-pilot — review logic (rules + responses) in ONE file.
+# Noa owns this file. It's plain text — edit any line; changes apply next run.
+# DRAFT for Noa to confirm. Nothing here is acted on until reviewed.
+# =============================================================================
+
+meta:
+  scope: "Ambassador & Influencer/Agency Scope-of-Work (SoW) agreements only"
+  reviewer: "Noa Fellous"
+  output: "Exactly ONE Jira internal note per ticket. The bot writes NOTHING else."
+  visibility: "Default internal note — visible to Ask Legal agents, hidden from the submitter (confirmed 2026-06-17: default permissions, no extra group restriction)."
+  invariant: >
+    The bot's ONLY action is posting the internal note. It never changes status, assignee,
+    fields, or labels, and never posts a customer-facing reply. The suggested reply lives
+    INSIDE the internal note for Noa to copy and send herself. Idempotency = the bot checks
+    for its own prior internal note on the ticket (no marker label is added).
+  disclaimer: "Automated pre-check — NOT legal approval. Noa makes the final call."
+  note_disclaimer: "🤖 Contract Co-pilot"
+  note_footer: ""
+  templates:
+    ambassador: "https://docs.google.com/document/d/13htvy6e5HUFGDTshfRXzjWlfWui_WaFaSSwbwAlztbk/"
+    influencer_agency: "https://docs.google.com/document/d/1XmYYuIoChSvxl6amCpPOmqfk3TQnfg5BdCNTNtrJofU/"
+
+# --- Stage 1: is this even an A&I SoW contract review? -----------------------
+classification:
+  in_scope_if: >
+    The document is built from the Ambassador or Influencer/Agency SoW template
+    (Taptap Send as a party + the Services / Compensation / Term / Data-Protection
+    table structure). Summary keywords help but the document decides.
+  if_not_in_scope: skip_silently   # e.g. NDA, sponsorship, event, podcast, bank/
+                                    # payout-partner addendum, B2B/commercial agency.
+                                    # Do NOT comment on these.
+
+# --- Stage 2: the review rules -----------------------------------------------
+# severity: critical (drives verdict) | minor (noted, doesn't alone fail)
+# method:   deterministic | llm | hybrid
+#
+# HOW TO CHANGE BEHAVIOUR (important):
+#  • Canonical Term/termination wording, the contracting entity, and the signatory
+#    are read from the TEMPLATE FILES in data/templates/ — update the templates and
+#    the engine follows automatically.
+#  • The 'responses' block at the bottom IS live (loaded at runtime — edit freely).
+#  • The rule DESCRIPTIONS below are the human-readable spec; the matching thresholds
+#    and clause-marker lists live in engine.py — ping Sunaje to change those.
+rules:
+  - id: no_changes_outside_placeholders
+    desc: >
+      Nothing added/modified/removed except the fillable placeholders.
+      ESPECIALLY: the Term/termination wording must match the template — a modified
+      termination clause (one that blocks immediate termination on breach) is the
+      most common real issue.
+      CONFIRMED (Noa/Sunaje 2026-06-17): ANY termination/Term wording that differs from
+      the template = flag. Canonical preferred wording = website T&Cs §4.1–4.2.
+    applies_to: both
+    severity: critical
+    method: hybrid
+    on_fail: >
+      please remove the current Term provisions and replace them with the applicable
+      row from the standard {{template_link}} template.
+
+  - id: entity_name
+    desc: "Contracting Taptap Send entity is 'Taptap Send UK Limited'."
+    applies_to: both
+    severity: critical
+    method: deterministic
+    on_fail: "the contracting entity should read 'Taptap Send UK Limited' — please correct."
+
+  - id: account_details_not_blank
+    desc: "Compensation > 'Account Details' is not left blank (bank details OR a placeholder)."
+    applies_to: both
+    severity: critical
+    method: deterministic
+    on_fail: "the Account Details under Compensation are blank — please add bank details or a placeholder."
+
+  - id: data_privacy_clause_present
+    desc: "Data Protection & Privacy clause is present (older templates omit it)."
+    applies_to: both
+    severity: critical
+    method: deterministic
+    on_fail: >
+      the data privacy provisions are missing — please add them and send for signature.
+      Latest templates for ref: {{template_links}}
+
+  - id: warning_line_removed
+    desc: "The 'PLEASE MAKE SURE TO COPY...' warning at the top has been removed."
+    applies_to: both
+    severity: minor
+    method: deterministic
+
+  - id: internal_comments_removed
+    desc: "Internal guidance comments have been removed."
+    applies_to: both
+    severity: minor
+    method: llm
+
+  - id: one_fee_selected
+    desc: "Exactly one of Fixed Fee / Variable Fee is kept (the unused one removed)."
+    applies_to: both
+    severity: minor
+    method: deterministic
+
+  - id: one_term_selected
+    desc: "Exactly one Term option kept (Trial / Fixed / Open-ended), others removed."
+    applies_to: influencer_agency
+    severity: minor
+    method: deterministic
+
+  - id: services_min_one_row
+    desc: "At least one Services/Content row is filled (section not missing)."
+    applies_to: both
+    severity: minor
+    method: deterministic
+
+  - id: signatory_correct
+    desc: "Taptap Send signatory is Charles Edwards-Kuhn."
+    applies_to: both
+    severity: minor
+    method: deterministic
+
+  - id: hyperlinks_present
+    desc: "Terms of Engagement and Privacy Policy are properly hyperlinked."
+    applies_to: both
+    severity: minor
+    method: deterministic
+
+# Things to NEVER flag:
+not_checked:
+  - "Commercial amounts / budgets / fees / rates — Noa does not review these."
+
+# --- Suggested replies (Noa's voice; bot proposes inside the note, Noa sends) -
+responses:
+  clean_single:   "Looks good, thanks {{reporter}} !"
+  clean_multiple: "These look good to go thanks {{reporter}} !"
+  no_contract:    "Hey {{reporter}} ! I'm not seeing any attachments or link in the ticket, could you please resend them?"
+  inaccessible:   "Hey {{reporter}} ! I can't open {{doc_name}} — could you please share it with Legal or re-upload it here?"
+  termination_clause: |
+    Hi {{reporter}} ! This contract has a modified termination clause. Could you please remove the
+    current Term provisions and replace them with the applicable row from the standard {{template_link}}
+    template? For ref, our preferred wording is the version in our website T&Cs (§4.1–4.2). Thanks!
+  data_privacy_missing: |
+    Hi {{reporter}} ! The data privacy provisions are missing — please add them (latest templates for
+    ref: {{template_links}}) and send for signature. Thanks!
+  account_details_blank: |
+    Hi {{reporter}} ! The Account Details under Compensation are blank — could you please add the bank
+    details (or a placeholder if they'll follow later)? Thanks!
+  entity_wrong: |
+    Hi {{reporter}} ! The contracting entity should read "Taptap Send UK Limited" — could you please correct it? Thanks!
+  added_clause: |
+    Hi {{reporter}} ! Some wording appears to have been added outside the standard template. Could you
+    please revert to the template, or let me know if it was specifically requested? Thanks!
+
+# --- The single internal note the bot posts (problem + suggested reply) --------
+# One note per ticket; one block per contract; nothing else on the ticket changes.
+note_format: |
+  *🤖 A&I Contract Co-pilot*
+  Template: {{template_type}} · Contracts in ticket: {{n}}
+
+  {{per_contract_block}}
+  # Repeated per contract:
+  #   ── Contract {{i}}/{{n}}: {{doc_name}} ──
+  #   Verdict: ✅ Looks clean  |  ⚠️ Needs changes  |  ⛔ Couldn't open
+  #   Potential issue(s): {{plain-language problem + where in the doc}}   (omit if clean)
+  #   Suggested reply to {{reporter}} (edit & send if you agree):
+  #     "{{suggested_reply}}"

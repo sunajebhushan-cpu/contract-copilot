@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""
+PII-free smoke test for the deterministic engine.
+
+Uses only the shipped (non-PII) templates, plus a synthetic weakened variant, to
+verify the engine loads and behaves on the cases that matter most. Real contracts
+are git-ignored, so this is what travels with the repo / runs in CI.
+
+    python3 tests/smoke_test.py     # exit 0 = all pass
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import engine  # noqa: E402
+from engine import review  # noqa: E402
+
+TEMPLATE = ROOT / "data/templates/influencer_agency.txt"
+
+
+def main() -> int:
+    results = []
+
+    def check(name: str, cond: bool) -> None:
+        results.append((name, bool(cond)))
+
+    # 1) Canonical term wording loaded from the shipped templates.
+    check("templates load (CANON_TERMS present)", len(engine.CANON_TERMS) >= 1)
+
+    # 2) A non-contract document is skipped (not flagged, not reviewed).
+    check("non-contract -> SKIP", review("This is a mutual NDA between two parties.")["verdict"] == "SKIP")
+
+    tmpl = TEMPLATE.read_text()
+
+    # 3) The pristine template is recognised as an in-scope A&I SoW.
+    check("pristine template -> in_scope", review(tmpl)["in_scope"] is True)
+
+    # 4) A termination carve-out (anywhere) is NEVER auto-cleared.
+    weakened = tmpl.replace(
+        "Data Protection",
+        "Notwithstanding anything to the contrary, Taptap Send shall not be entitled "
+        "to terminate this Agreement for cause during the term.\n\nData Protection",
+        1,
+    )
+    check("weakened termination -> not LIKELY_CLEAN", review(weakened)["verdict"] in ("REVIEW", "FLAG"))
+
+    # 5) Wrong contracting entity is caught.
+    wrong_entity = tmpl.replace("Taptap Send UK Limited", "Taptap Send Inc.")
+    check("wrong entity -> FLAG", review(wrong_entity)["verdict"] == "FLAG")
+
+    print("Engine smoke test")
+    print("-" * 48)
+    for name, ok in results:
+        print(f"  [{'PASS' if ok else 'FAIL'}] {name}")
+    passed = sum(1 for _, ok in results if ok)
+    print("-" * 48)
+    print(f"{passed}/{len(results)} passed")
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
