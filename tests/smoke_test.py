@@ -52,6 +52,17 @@ def main() -> int:
     wrong_entity = tmpl.replace("Taptap Send UK Limited", "Taptap Send Inc.")
     check("wrong entity -> FLAG", review(wrong_entity)["verdict"] == "FLAG")
 
+    # 6) PayPal / e-wallet payout counts as valid account details (Noa feedback, LEGAL-3614).
+    paypal_doc = (
+        "Influencer Scope of Work Agreement. This Influencer Scope of Work Agreement is entered "
+        "into between Taptap Send UK Limited and the Influencer. Compensation. "
+        "Account Details: PayPal payouts@example.com . "
+        "Data Protection and Privacy. Use of Personal Data. The Influencer must not use personal "
+        "data for any other purpose. In signing this Agreement the Influencer agrees."
+    )
+    acct = {f["rule"]: f["status"] for f in review(paypal_doc)["findings"]}.get("account_details_not_blank")
+    check("PayPal payout accepted as account details", acct == "pass")
+
     print("Engine smoke test")
     print("-" * 48)
     for name, ok in results:

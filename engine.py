@@ -175,19 +175,26 @@ def review(contract_text: str) -> dict:
     # CRITICAL: account details — scoped to the Account/Payment Details cell, not the whole doc
     acct_signals = ["account number", "account no", "account holder", "account name",
                     "iban", "swift", "sort code", "routing", "bank name"]
+    # Non-bank payout methods Noa also accepts (confirmed on LEGAL-3614: PayPal is fine).
+    ewallet_signals = ["paypal", "pay pal", "venmo", "zelle", "wise", "payoneer",
+                       "revolut", "cash app", "cashapp", "skrill"]
     m = re.search(r"(?:account|payment) details\s*:?\s*(.{0,200})", norm)
     tail = m.group(1) if m else ""
     tail_has_signal = any(s in tail for s in acct_signals)
+    # an e-wallet name OR an email address in the Account Details cell = a valid payout method
+    tail_has_ewallet = (any(s in tail for s in ewallet_signals)
+                        or bool(re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", tail)))
     placeholder = any(p in tail for p in ["to be provided", "communicated", "upon signing", "tbd", "to follow"])
     invoice_based = bool(re.search(r"payment method\s*:?\s*invoice", norm)) or "method invoice" in norm
-    if tail_has_signal:
-        findings.append(_f("account_details_not_blank", "critical", "pass", "Account/bank details populated"))
+    if tail_has_signal or tail_has_ewallet:
+        findings.append(_f("account_details_not_blank", "critical", "pass",
+                           "Account / payout details populated (bank or e-wallet/PayPal)"))
     elif placeholder or invoice_based:
         findings.append(_f("account_details_not_blank", "critical", "pass",
                            "Invoice-based / placeholder — bank details not required yet"))
     else:
         findings.append(_f("account_details_not_blank", "critical", "needs_llm",
-                           "Could not confirm bank/account details — check the Account Details row isn't blank."))
+                           "Could not confirm bank/account/payout details — check the Account Details row isn't blank."))
 
     # CRITICAL: data-privacy clause — require the clause BODY, not just a header + a stray link
     header = "data protection" in norm or "use of personal data" in norm
