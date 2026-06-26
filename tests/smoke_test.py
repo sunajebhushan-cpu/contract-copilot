@@ -74,6 +74,19 @@ def _checks() -> list:
     )
     check("PayPal payout accepted as account details", acct == "pass")
 
+    # 7) "Ltd" is accepted as equivalent to "Limited" in the contracting entity (LEGAL-3538).
+    ltd_doc = paypal_doc.replace("Taptap Send UK Limited", "Taptap Send UK Ltd")
+    ltd_entity = {f["rule"]: f["status"] for f in review(ltd_doc)["findings"]}.get("entity_name")
+    check("'Ltd' accepted as Taptap Send UK Limited", ltd_entity == "pass")
+    check("'Ltd' entity does not hard-FLAG", review(ltd_doc)["verdict"] != "FLAG")
+
+    # 8) A wallet + phone payout (e.g. Whish Wallet) counts as populated account details (LEGAL-3658).
+    whish_doc = paypal_doc.replace("PayPal payouts@example.com", "Whish Wallet +961 78 147 5742")
+    whish_acct = {f["rule"]: f["status"] for f in review(whish_doc)["findings"]}.get(
+        "account_details_not_blank"
+    )
+    check("Whish Wallet + phone accepted as account details", whish_acct == "pass")
+
     return results
 
 

@@ -110,7 +110,9 @@ ACCOUNT_SIGNALS = [
     "routing",
     "bank name",
 ]
-# Non-bank payout methods Legal also accepts (confirmed on LEGAL-3614: PayPal is fine).
+# Non-bank payout methods Legal also accepts (confirmed on LEGAL-3614: PayPal is fine;
+# LEGAL-3658: a Whish Wallet + phone number is fine). Includes the wallets / mobile-money
+# services common in TTS corridors.
 EWALLET_SIGNALS = [
     "paypal",
     "pay pal",
@@ -122,6 +124,13 @@ EWALLET_SIGNALS = [
     "cash app",
     "cashapp",
     "skrill",
+    "whish",
+    "wallet",
+    "mobile money",
+    "mpesa",
+    "m-pesa",
+    "momo",
+    "wave",
 ]
 
 # A review result: {template_type, in_scope, verdict, reasons, minor_notes, findings}.
@@ -240,8 +249,11 @@ def _f(rule: str, severity: str, status: str, detail: str) -> Finding:
 
 
 def _check_entity(norm: str) -> Finding:
-    """CRITICAL: the contracting Taptap Send entity must be 'Taptap Send UK Limited'."""
-    if ENTITY in norm:
+    """CRITICAL: the contracting entity must be 'Taptap Send UK Limited' (or 'Ltd')."""
+    # "Ltd" is the standard abbreviation of "Limited"; Legal treats them as equivalent
+    # (LEGAL-3538 "Taptap Send UK Ltd" was approved). The trailing \b stops "ltd" matching
+    # "ltda" (a different, foreign company suffix). Wrong entities (e.g. "...Inc.") still fail.
+    if re.search(r"taptap send uk (?:limited|ltd)\b", norm):
         return _f("entity_name", "critical", "pass", "Entity is Taptap Send UK Limited")
     return _f(
         "entity_name", "critical", "fail", "Contracting entity is NOT 'Taptap Send UK Limited'"
@@ -257,9 +269,12 @@ def _check_account_details(norm: str) -> Finding:
     m = re.search(r"(?:account|payment) details\s*:?\s*(.{0,200})", norm)
     tail = m.group(1) if m else ""
     tail_has_signal = any(s in tail for s in ACCOUNT_SIGNALS)
-    # an e-wallet name OR an email address in the Account Details cell = a valid payout method
-    tail_has_ewallet = any(s in tail for s in EWALLET_SIGNALS) or bool(
-        re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", tail)
+    # an e-wallet/wallet name, an email, OR a phone/mobile-money number in the Account Details
+    # cell = a populated payout method (the rule only requires the cell isn't blank).
+    tail_has_ewallet = (
+        any(s in tail for s in EWALLET_SIGNALS)
+        or bool(re.search(r"[\w.+-]+@[\w-]+\.[a-z]{2,}", tail))  # email payout
+        or bool(re.search(r"\+?\d[\d\s()\-]{6,}\d", tail))  # phone / mobile-money number
     )
     placeholder = any(
         p in tail for p in ["to be provided", "communicated", "upon signing", "tbd", "to follow"]
@@ -272,7 +287,7 @@ def _check_account_details(norm: str) -> Finding:
             "account_details_not_blank",
             "critical",
             "pass",
-            "Account / payout details populated (bank or e-wallet/PayPal)",
+            "Account / payout details populated (bank, e-wallet/PayPal, or wallet/phone payout)",
         )
     if placeholder or invoice_based:
         return _f(
