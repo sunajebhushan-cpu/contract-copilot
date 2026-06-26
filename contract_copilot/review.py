@@ -74,14 +74,23 @@ def review_ticket(issue: dict) -> TicketReview:
     }
 
 
+def scan() -> list[TicketReview]:
+    """Fetch and review all in-scope tickets. Pure read — posts nothing.
+
+    This is the structured data the routine's AI-enrichment step consumes via
+    ``routine_main.py --json``; the agent enriches each verdict + reasons into an
+    actionable note and does the posting itself.
+    """
+    return [review_ticket(i) for i in jira_client.search_tickets()]
+
+
 def run_scan() -> list[TicketReview]:
     """Run the full daily scan and return the per-ticket reviews.
 
     If ``COPILOT_WRITE_JIRA=1``, also posts an idempotent internal note per ticket. A
     write-back failure on one ticket is logged but never aborts the scan or the digest.
     """
-    issues = jira_client.search_tickets()
-    tickets = [review_ticket(i) for i in issues]
+    tickets = scan()
 
     if config.write_jira_enabled():
         for t in tickets:
