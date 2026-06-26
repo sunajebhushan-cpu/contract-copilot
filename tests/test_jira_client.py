@@ -138,3 +138,72 @@ def test_has_prior_note_false_when_absent(monkeypatch):
         jira_client, "get_comments", lambda key, **kw: [_prior_comment("just a human comment")]
     )
     assert jira_client.has_prior_note("LEGAL-5") is False
+
+
+# --- pagination ------------------------------------------------------------- #
+
+
+def test_get_comments_pages_all_comments(monkeypatch):
+    # 250 comments across 3 pages (100/100/50) must ALL be returned via startAt/total.
+    total = 250
+    pages = {}
+
+    def fake_request(url, *, raw=False, method="GET", body=None, extra_headers=None):
+        import re as _re
+        from urllib.parse import parse_qs, urlparse
+
+        qs = parse_qs(urlparse(url).query)
+        start = int(qs["startAt"][0])
+        size = int(qs["maxResults"][0])
+        end = min(start + size, total)
+        pages[start] = end - start
+        assert _re.search(r"orderBy", url) is None  # no reliance on undocumented orderBy
+        return {
+            "total": total,
+            "startAt": start,
+            "maxResults": size,
+            "comments": [_prior_comment(f"c{i}") for i in range(start, end)],
+        }
+
+    monkeypatch.setattr(jira_client, "_request", fake_request)
+    comments = jira_client.get_comments("LEGAL-6", page_size=100)
+    assert len(comments) == total
+    assert sorted(pages) == [0, 100, 200]
+
+
+def test_has_prior_note_detects_note_on_page_two(monkeypatch):
+    # A prior Co-pilot note buried below the first 100 comments (page 2) must be detected,
+    # so the write-back stays idempotent on chatty tickets.
+    def fake_request(url, *, raw=False, method="GET", body=None, extra_headers=None):
+        from urllib.parse import parse_qs, urlparse
+
+        start = int(parse_qs(urlparse(url).query)["startAt"][0])
+        if start == 0:
+            comments = [_prior_comment(f"human chatter {i}") for i in range(100)]
+        else:
+            comments = [_prior_comment(f"{config.NOTE_HEADER} earlier")]
+        return {"total": 101, "startAt": start, "maxResults": 100, "comments": comments}
+
+    monkeypatch.setattr(jira_client, "_request", fake_request)
+    assert jira_client.has_prior_note("LEGAL-7") is True
+
+
+def test_search_tickets_pages_all_results(monkeypatch):
+    # Two pages of search results (cursor-paginated) must ALL be returned.
+    page1 = {
+        "issues": [{"key": "LEGAL-1"}, {"key": "LEGAL-2"}],
+        "nextPageToken": "tok2",
+        "isLast": False,
+    }
+    page2 = {"issues": [{"key": "LEGAL-3"}], "isLast": True}
+    calls = []
+
+    def fake_request(url, *, raw=False, method="GET", body=None, extra_headers=None):
+        payload = json.loads(body)
+        calls.append(payload.get("nextPageToken"))
+        return page1 if payload.get("nextPageToken") is None else page2
+
+    monkeypatch.setattr(jira_client, "_request", fake_request)
+    issues = jira_client.search_tickets()
+    assert [i["key"] for i in issues] == ["LEGAL-1", "LEGAL-2", "LEGAL-3"]
+    assert calls == [None, "tok2"]  # followed the cursor exactly once

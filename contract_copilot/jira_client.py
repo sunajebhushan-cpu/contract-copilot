@@ -143,24 +143,54 @@ def attachment_text(att: dict) -> str | None:
 
 
 def search_tickets(
-    jql: str = config.SCAN_JQL, fields: list[str] | None = None, max_results: int = 50
+    jql: str = config.SCAN_JQL, fields: list[str] | None = None, page_size: int = 50
 ) -> list[dict]:
-    """Search Jira for issues matching ``jql`` and return the issue list."""
-    payload = json.dumps(
-        {"jql": jql, "fields": fields or config.SCAN_FIELDS, "maxResults": max_results}
-    ).encode()
-    data = _request(f"{config.jira_base()}/rest/api/3/search/jql", method="POST", body=payload)
-    return data.get("issues", [])
+    """Search Jira for ALL issues matching ``jql``, paging until the results are exhausted.
+
+    The ``/search/jql`` endpoint is cursor-paginated (``nextPageToken`` / ``isLast``); a
+    single 50-issue page would silently drop in-scope tickets on a busy day, so we follow
+    the cursor until Jira reports the last page (or returns no token / no issues).
+    """
+    url = f"{config.jira_base()}/rest/api/3/search/jql"
+    issues: list[dict] = []
+    next_token: str | None = None
+    while True:
+        body: dict[str, Any] = {
+            "jql": jql,
+            "fields": fields or config.SCAN_FIELDS,
+            "maxResults": page_size,
+        }
+        if next_token:
+            body["nextPageToken"] = next_token
+        data = _request(url, method="POST", body=json.dumps(body).encode())
+        page = data.get("issues", []) or []
+        issues.extend(page)
+        next_token = data.get("nextPageToken")
+        if data.get("isLast") or not next_token or not page:
+            break
+    return issues
 
 
-def get_comments(issue_key: str, max_results: int = 100) -> list[dict]:
-    """Return an issue's comments (most recent first), each with rendered/plain body."""
-    url = (
-        f"{config.jira_base()}/rest/api/3/issue/{issue_key}/comment"
-        f"?maxResults={max_results}&orderBy=-created"
-    )
-    data = _request(url)
-    return data.get("comments", []) or []
+def get_comments(issue_key: str, page_size: int = 100) -> list[dict]:
+    """Return ALL of an issue's comments, paging via ``startAt`` / ``total`` until exhausted.
+
+    Jira returns comments oldest-first and caps a page at ``maxResults``; relying on the
+    first page alone (and an undocumented ``orderBy``) means a Co-pilot note buried below
+    100 comments on a chatty ticket would go undetected and the note would be re-posted.
+    Paging the whole comment list keeps the write-back idempotent regardless of chattiness.
+    """
+    base = f"{config.jira_base()}/rest/api/3/issue/{issue_key}/comment"
+    comments: list[dict] = []
+    start_at = 0
+    while True:
+        data = _request(f"{base}?startAt={start_at}&maxResults={page_size}")
+        page = data.get("comments", []) or []
+        comments.extend(page)
+        total = data.get("total")
+        start_at += len(page)
+        if not page or (isinstance(total, int) and start_at >= total):
+            break
+    return comments
 
 
 # --------------------------------------------------------------------------- #
