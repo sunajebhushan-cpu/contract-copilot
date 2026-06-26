@@ -89,14 +89,25 @@ def test_wrong_entity_flags():
 
 def test_missing_data_privacy_clause_fails():
     # The data-privacy check is a critical hard-FLAG when neither the "data protection"
-    # nor "use of personal data" header is present. Tested in isolation because the
-    # in-scope gate in detect_template_type requires one of those same markers, so a
-    # full document that reaches review() always has at least the header.
+    # nor "use of personal data" header is present.
     norm = normalize(
         "Influencer Scope of Work Agreement between Taptap Send UK Limited and the Influencer. "
         "Compensation. Account Details: IBAN GB00 0000."
     )
     assert engine._check_data_privacy(norm)["status"] == "fail"
+
+
+def test_missing_data_privacy_flags_not_skips():
+    # Regression for the data-privacy false-skip: scope detection is decoupled from the DP
+    # marker, so an in-scope SoW with its DP clause stripped stays in scope and the
+    # _check_data_privacy hard-FLAG is REACHABLE — it must FLAG, never silently SKIP.
+    no_dp = INFLUENCER
+    for marker in ("Data Protection", "Use of Personal Data"):
+        no_dp = no_dp.replace(marker, "Miscellaneous")
+    r = review(no_dp)
+    assert r["in_scope"] is True
+    assert r["verdict"] == "FLAG"  # never SKIP
+    assert _statuses(no_dp)["data_privacy_clause_present"] == "fail"
 
 
 def test_data_privacy_header_only_reviews():
