@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contract-copilot"
+version = "1.0.0"
+description = "Deterministic A&I Scope-of-Work contract-review engine + daily Jira/Slack triage routine for TapTap Send Legal."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Proprietary" }
+dependencies = [
+    "pypdf>=4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.5",
+    "black>=24",
+]
+
+[project.scripts]
+contract-copilot-scan = "routine_main:main"
+
+[tool.setuptools]
+# Top-level entrypoint modules + the package.
+py-modules = ["engine", "fetchers", "routine_main", "review_text"]
+packages = ["contract_copilot"]
+
+[tool.black]
+line-length = 100
+target-version = ["py39"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+extend-exclude = [".venv", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+# E501 (line length) is governed by black/line-length above; keep ruff focused on logic.
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "smoke_test.py"]
