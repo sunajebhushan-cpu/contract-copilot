@@ -213,12 +213,18 @@ _TEMPLATE_DP_REGION = _load_template_dp_regions()
 
 
 def detect_template_type(norm: str) -> str:
-    """Classify normalized text as ambassador / influencer_agency / branding_off / unknown."""
+    """Classify normalized text as ambassador / influencer_agency / branding_off / unknown.
+
+    The in-scope gate is the SoW title + the Compensation section. It deliberately does
+    NOT require a data-protection marker: a contract that has had its DP clause stripped
+    is still an in-scope A&I SoW and MUST reach the engine so ``_check_data_privacy`` can
+    hard-FLAG the missing clause. Gating scope on the DP marker would silently SKIP (and
+    drop) exactly the dangerous case the DP check exists to catch.
+    """
     has_sow = "scope of work agreement" in norm
     has_tts = "taptap send" in norm
-    structural = "compensation" in norm and (
-        "data protection" in norm or "use of personal data" in norm
-    )
+    # SoW-shaped: the title plus the Compensation section. DP marker is NOT part of scope.
+    structural = "compensation" in norm
     if not (has_sow and structural):
         return "unknown"
     if not has_tts:

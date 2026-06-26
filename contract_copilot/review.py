@@ -45,7 +45,7 @@ def review_ticket(issue: dict) -> TicketReview:
         verdict: str = "UNREADABLE"
         reasons: list[str] = ["No PDF attachment found — contract may be a link; open the ticket."]
     else:
-        best = None
+        results = []
         for att in pdfs:
             try:
                 r = review(jira_client.attachment_text(att) or "")
@@ -57,7 +57,17 @@ def review_ticket(issue: dict) -> TicketReview:
                     "verdict": "UNREADABLE",
                     "reasons": [f"Could not read {att.get('filename', '?')}: {e}"],
                 }
-            if best is None or SEVERITY.get(r["verdict"], 0) >= SEVERITY.get(best["verdict"], 0):
+            results.append(r)
+        # A SKIP just means "this attachment isn't an in-scope SoW" (an ID scan, W-9, brand
+        # deck, ...). If ANY attachment is in scope, aggregate only over the in-scope results
+        # so an unrelated SKIPped file can't mask the real contract's verdict. Fall back to
+        # SKIP only when EVERY attachment is out of scope.
+        in_scope = [r for r in results if r["verdict"] != "SKIP"]
+        candidates = in_scope or results
+        best = None
+        for r in candidates:
+            # Strictly-greater tie-break keeps the FIRST attachment's reasons on equal severity.
+            if best is None or SEVERITY.get(r["verdict"], 0) > SEVERITY.get(best["verdict"], 0):
                 best = r
         verdict, reasons = best["verdict"], best.get("reasons", [])  # type: ignore[assignment]
     return {
