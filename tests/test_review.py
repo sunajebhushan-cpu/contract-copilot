@@ -42,6 +42,53 @@ def test_review_ticket_runs_engine(monkeypatch):
     assert t["files"] == ["sow.pdf"]
 
 
+def _att(filename):
+    return {"mimeType": "application/pdf", "filename": filename, "content": f"https://x/{filename}"}
+
+
+def test_skip_does_not_mask_in_scope_verdict_likely_clean(monkeypatch):
+    # A 2nd unrelated attachment the engine SKIPs (e.g. an ID scan) must NOT mask a real
+    # in-scope contract: with at least one non-SKIP result, aggregate over the in-scope
+    # results only -> the in-scope verdict wins, never SKIP.
+    def fake_text(att):
+        return "real contract" if att["filename"] == "sow.pdf" else "id scan"
+
+    monkeypatch.setattr(jira_client, "attachment_text", fake_text)
+
+    def fake_review(text):
+        return {"verdict": "LIKELY_CLEAN" if text == "real contract" else "SKIP", "reasons": []}
+
+    monkeypatch.setattr(review, "review", fake_review)
+    t = review.review_ticket(_issue([_att("sow.pdf"), _att("id.pdf")]))
+    assert t["verdict"] == "LIKELY_CLEAN"
+
+
+def test_skip_does_not_mask_in_scope_verdict_unreadable(monkeypatch):
+    # Same guard with an UNREADABLE in-scope contract: SKIP must not win the aggregate.
+    def fake_text(att):
+        return "contract" if att["filename"] == "sow.pdf" else "w9 form"
+
+    monkeypatch.setattr(jira_client, "attachment_text", fake_text)
+
+    def fake_review(text):
+        return {
+            "verdict": "UNREADABLE" if text == "contract" else "SKIP",
+            "reasons": ["could not read"] if text == "contract" else [],
+        }
+
+    monkeypatch.setattr(review, "review", fake_review)
+    t = review.review_ticket(_issue([_att("sow.pdf"), _att("w9.pdf")]))
+    assert t["verdict"] == "UNREADABLE"
+
+
+def test_all_skip_falls_back_to_skip(monkeypatch):
+    # Only when EVERY attachment is out of scope does the ticket fall back to SKIP.
+    monkeypatch.setattr(jira_client, "attachment_text", lambda att: "brand deck")
+    monkeypatch.setattr(review, "review", lambda text: {"verdict": "SKIP", "reasons": []})
+    t = review.review_ticket(_issue([_att("a.pdf"), _att("b.pdf")]))
+    assert t["verdict"] == "SKIP"
+
+
 def test_review_ticket_unreadable_pdf_graceful(monkeypatch):
     def boom(att):
         raise RuntimeError("corrupt pdf")
