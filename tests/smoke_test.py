@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""
-PII-free smoke test for the deterministic engine.
+"""PII-free smoke test for the deterministic engine.
 
-Uses only the shipped (non-PII) templates, plus a synthetic weakened variant, to
-verify the engine loads and behaves on the cases that matter most. Real contracts
-are git-ignored, so this is what travels with the repo / runs in CI.
+Uses only the shipped (non-PII) templates, plus a synthetic weakened variant, to verify
+the engine loads and behaves on the cases that matter most. Real contracts are
+git-ignored, so this is what travels with the repo / runs in CI.
 
-    python3 tests/smoke_test.py     # exit 0 = all pass
+Runs two ways:
+    python3 tests/smoke_test.py     # standalone script — exit 0 = all pass
+    pytest tests/smoke_test.py      # collected as test_smoke()
 """
 from __future__ import annotations
 
@@ -14,15 +15,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-import engine  # noqa: E402
-from engine import review  # noqa: E402
+from contract_copilot import engine  # noqa: E402
+from contract_copilot.engine import review  # noqa: E402
 
 TEMPLATE = ROOT / "data/templates/influencer_agency.txt"
 
 
-def main() -> int:
+def _checks() -> list:
+    """Return a list of (name, ok) smoke checks."""
     results = []
 
     def check(name: str, cond: bool) -> None:
@@ -32,7 +35,10 @@ def main() -> int:
     check("templates load (CANON_TERMS present)", len(engine.CANON_TERMS) >= 1)
 
     # 2) A non-contract document is skipped (not flagged, not reviewed).
-    check("non-contract -> SKIP", review("This is a mutual NDA between two parties.")["verdict"] == "SKIP")
+    check(
+        "non-contract -> SKIP",
+        review("This is a mutual NDA between two parties.")["verdict"] == "SKIP",
+    )
 
     tmpl = TEMPLATE.read_text()
 
@@ -46,7 +52,10 @@ def main() -> int:
         "to terminate this Agreement for cause during the term.\n\nData Protection",
         1,
     )
-    check("weakened termination -> not LIKELY_CLEAN", review(weakened)["verdict"] in ("REVIEW", "FLAG"))
+    check(
+        "weakened termination -> not LIKELY_CLEAN",
+        review(weakened)["verdict"] in ("REVIEW", "FLAG"),
+    )
 
     # 5) Wrong contracting entity is caught.
     wrong_entity = tmpl.replace("Taptap Send UK Limited", "Taptap Send Inc.")
@@ -60,9 +69,22 @@ def main() -> int:
         "Data Protection and Privacy. Use of Personal Data. The Influencer must not use personal "
         "data for any other purpose. In signing this Agreement the Influencer agrees."
     )
-    acct = {f["rule"]: f["status"] for f in review(paypal_doc)["findings"]}.get("account_details_not_blank")
+    acct = {f["rule"]: f["status"] for f in review(paypal_doc)["findings"]}.get(
+        "account_details_not_blank"
+    )
     check("PayPal payout accepted as account details", acct == "pass")
 
+    return results
+
+
+def test_smoke() -> None:
+    """Pytest entry point: every smoke check must pass."""
+    failures = [name for name, ok in _checks() if not ok]
+    assert not failures, f"smoke checks failed: {failures}"
+
+
+def main() -> int:
+    results = _checks()
     print("Engine smoke test")
     print("-" * 48)
     for name, ok in results:

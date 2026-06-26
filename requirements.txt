@@ -1,1 +1,5 @@
+# Runtime dependency (the engine itself is stdlib-only; pypdf is only needed to
+# extract text from PDF attachments in the Jira/cloud-routine path).
+# Dev tools (pytest, ruff, black) live in pyproject.toml's [project.optional-dependencies].dev
+#   -> install with:  pip install -e ".[dev]"
 pypdf>=4.0

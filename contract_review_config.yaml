@@ -8,6 +8,9 @@ meta:
   scope: "Ambassador & Influencer/Agency Scope-of-Work (SoW) agreements only"
   reviewer: "Noa Fellous"
   output: "Exactly ONE Jira internal note per ticket. The bot writes NOTHING else."
+  # Implementation note: posting the internal note is gated behind COPILOT_WRITE_JIRA=1
+  # (default OFF — the bot only prints the Slack digest). When enabled it is idempotent
+  # (skips if its own prior note exists) and supports COPILOT_DRY_RUN=1 to preview.
   visibility: "Default internal note — visible to Ask Legal agents, hidden from the submitter (confirmed 2026-06-17: default permissions, no extra group restriction)."
   invariant: >
     The bot's ONLY action is posting the internal note. It never changes status, assignee,
