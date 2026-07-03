@@ -87,6 +87,40 @@ def _checks() -> list:
     )
     check("Whish Wallet + phone accepted as account details", whish_acct == "pass")
 
+    # 9) The standard 3-option Term table (Trial/Fixed/Open-ended, each deferring termination to
+    #    "the Terms") is standard and must NOT be flagged as a deviation (LEGAL-3762/3757 FP).
+    multi_term = (
+        "Influencer/Agency Scope of Work Agreement. This Agreement is entered into between "
+        "Taptap Send UK Limited and the Influencer. Compensation. Account Details: PayPal "
+        "payouts@example.com. "
+        "Trial Period followed by indefinite term. The initial term of this Agreement shall be for "
+        "a trial period of 1 month (\"Trial Period\"), commencing on the Effective Date. If, in "
+        "accordance with Section 2.3 of the Terms, the parties decide to continue with the "
+        "Agreement at the end of the trial period, the term of the Agreement shall become "
+        "indefinite until terminated in accordance with the termination provisions in the Terms. "
+        "Fixed Term. Unless terminated earlier in accordance with the termination clauses in this "
+        "Agreement, this Agreement shall commence on the Effective Date and shall continue for a "
+        "period of six months, where it shall automatically terminate without notice unless "
+        "otherwise agreed between the parties in writing or terminated earlier in accordance with "
+        "the termination provisions in the Terms. "
+        "Open-ended term until terminated by notice. This Agreement shall commence on the Effective "
+        "Date and shall continue indefinitely until terminated by either party in accordance with "
+        "the termination provisions in the Terms. "
+        "Data Protection and Privacy. Use of Personal Data. The Influencer must not use personal "
+        "data for any other purpose. In signing this Agreement the Influencer agrees."
+    )
+    mt = {f["rule"]: f["status"] for f in review(multi_term)["findings"]}.get("term_wording")
+    check("standard 3-option Term table passes term check", mt == "pass")
+
+    # 10) The same 3-option table WITH an inserted termination carve-out must STILL be caught.
+    carveout = multi_term.replace(
+        "Data Protection and Privacy.",
+        "Notwithstanding the foregoing, Taptap Send shall not be entitled to terminate this "
+        "Agreement for cause. Data Protection and Privacy.",
+        1,
+    )
+    check("3-option Term + inserted carve-out still caught", review(carveout)["verdict"] in ("REVIEW", "FLAG"))
+
     return results
 
 
