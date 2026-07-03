@@ -27,6 +27,7 @@ a human via ``REVIEW`` rather than auto-clearing. Only the two unambiguous criti
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -191,7 +192,44 @@ def _load_canon_terms() -> list[str]:
     return [t for t in terms if t]
 
 
-CANON_TERMS = _load_canon_terms()
+# The standard influencer/agency Term table offers three selectable options (Trial period,
+# Fixed term, Open-ended term). A contract may legitimately keep ANY subset — in practice most
+# keep all three, and Legal approves them (verified LEGAL-3762/3757/3658/3619). Each option
+# defers termination to "the termination provisions in the Terms" (the standard mechanism).
+# We register EVERY combination of the standard options as canonical, so a standard multi-option
+# table matches ~1.0 instead of scoring ~0.55 against a single-option template (the mass
+# false-positive we saw). A genuine modification (inserted carve-out / altered mechanism, e.g.
+# LEGAL-3500/3534 at sim ~0.37) still matches none of these and defers to REVIEW.
+_STD_TERM_OPTIONS = [
+    normalize(
+        'Trial Period followed by indefinite term. The initial term of this Agreement shall be '
+        'for a trial period of 1 month ("Trial Period"), commencing on the Effective Date. If, in '
+        'accordance with Section 2.3 of the Terms, the parties decide to continue with the '
+        'Agreement at the end of the trial period, the term of the Agreement shall become '
+        'indefinite until terminated in accordance with the termination provisions in the Terms.'
+    ),
+    normalize(
+        'Fixed Term. Unless terminated earlier in accordance with the termination clauses in this '
+        'Agreement, this Agreement shall commence on the Effective Date and shall continue for a '
+        'period of six months, where it shall automatically terminate without notice unless '
+        'otherwise agreed between the parties in writing or terminated earlier in accordance with '
+        'the termination provisions in the Terms.'
+    ),
+    normalize(
+        'Open-ended term until terminated by notice. This Agreement shall commence on the '
+        'Effective Date and shall continue indefinitely until terminated by either party in '
+        'accordance with the termination provisions in the Terms.'
+    ),
+]
+
+# All non-empty combinations of the standard options (order preserved), joined as they appear.
+_STD_TERM_VARIANTS = [
+    " ".join(combo)
+    for r in range(1, len(_STD_TERM_OPTIONS) + 1)
+    for combo in itertools.combinations(_STD_TERM_OPTIONS, r)
+]
+
+CANON_TERMS = _load_canon_terms() + _STD_TERM_VARIANTS
 
 
 def _dp_to_closing(s: str) -> str | None:
